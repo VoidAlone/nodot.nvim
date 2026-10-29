@@ -9,7 +9,7 @@ end
 function M.stop() lsp.disconnect(); runtime.stop() end
 function M.restart(path)
   local root = path or runtime.status().root or runtime.project()
-  local reconnect = lsp.status() ~= 'disconnected'
+  local reconnect = lsp.enabled()
   M.stop()
   runtime.start(root, function(err, ready_root)
     if err then notify(err, vim.log.levels.ERROR)
@@ -28,6 +28,8 @@ function M.disconnect() lsp.disconnect() end
 function M.status()
   local state = runtime.status()
   state.lsp = lsp.status()
+  state.lsp_enabled = lsp.enabled()
+  state.lsp_root = lsp.root()
   return state
 end
 function M.logs() runtime.logs() end
@@ -50,12 +52,25 @@ function M.setup(options)
     if not vim.tbl_contains(commands, action) then notify('Usage: :Nodot ' .. table.concat(commands, '|'), vim.log.levels.ERROR); return end
     local ok, result = pcall(M[action])
     if not ok then notify(result, vim.log.levels.ERROR)
-    elseif action == 'status' then notify(vim.inspect(result)) end
+    elseif action == 'status' then
+      local descriptions = {
+        waiting = 'enabled, waiting for a GDScript buffer in the selected project',
+        connecting = 'connecting (waiting for initialization)',
+        connected = 'connected',
+        disconnected = result.lsp_enabled and 'disconnected (enabled; retry :Nodot connect)' or 'disabled',
+      }
+      notify(('Godot: %s%s\nProject: %s\nNodot LSP: %s\nEndpoint: 127.0.0.1:%d'):format(
+        result.state, result.owned and ' (managed)' or '', result.root or result.lsp_root or 'none',
+        descriptions[result.lsp], result.lsp_port))
+    elseif action == 'connect' then
+      notify(lsp.status() == 'waiting'
+        and 'LSP enabled; waiting for a GDScript buffer in the selected project.'
+        or 'LSP connection requested. Check :Nodot status for initialization progress.')
+    elseif action == 'disconnect' then notify('Nodot LSP disabled; Godot is unchanged.') end
   end, { nargs = 1, force = true, complete = function(prefix)
     return vim.tbl_filter(function(command) return vim.startswith(command, prefix) end, commands)
   end })
   local group = vim.api.nvim_create_augroup('nodot', { clear = true })
-  vim.api.nvim_create_autocmd({ 'FileType', 'BufEnter' }, { group = group, callback = function(args) lsp.attach(args.buf) end })
   vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = M.stop })
 end
 return M

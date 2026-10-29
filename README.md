@@ -1,7 +1,13 @@
 # nodot.nvim
 
-A small Neovim-first Godot companion: manage a headless editor and connect
-Neovim to its GDScript language server.
+A vibe coded neovim plugin because I hate guis and don't have time.
+
+(Seriously, I'm working full time, developing games, and making art, I have to
+choose my battles)
+
+--- Okay, here's the AI stuff ---
+
+Manage a headless editor and connect Neovim to its GDScript language server.
 
 First pass: one active project per Neovim instance, explicit commands, no
 DAP integration or game launching yet. Requires Neovim 0.11+ and a Godot 4
@@ -34,7 +40,7 @@ notification, then run `:Nodot connect`.
 | --- | --- |
 | `:Nodot start` | Start headless Godot; reuse the plugin's running process. |
 | `:Nodot stop` | Disconnect nodot's LSP and stop only its own Godot process. |
-| `:Nodot restart` | Stop/start the managed process; reconnect if previously connected. |
+| `:Nodot restart` | Stop/start the managed process; preserve LSP enablement. |
 | `:Nodot connect` | Connect/reconnect to the configured localhost LSP port. |
 | `:Nodot disconnect` | Disconnect nodot's LSP, leaving Godot running. |
 | `:Nodot status` | Show process state, ownership, project, port, and LSP state. |
@@ -52,8 +58,38 @@ Start refuses occupied service ports rather than adopting an unknown process;
 restart cannot restart external Godot instances.
 
 Readiness means the LSP TCP port accepts connections. LSP status reports
-`connected` only after initialization. Only GDScript buffers in the selected
-project are attached. Godot may write its normal `.godot` cache when started.
+`waiting` when enabled without a matching GDScript buffer, `connecting` while initialization is pending and `connected` only after
+initialization. A stalled LSP handshake is closed after `timeout_ms`, so a
+subsequent `:Nodot connect` starts a fresh attempt. Only GDScript buffers in
+the selected project are attached. Godot may write its normal `.godot` cache when started.
+
+## Native LSP integration
+
+Setup registers the native `nodot` configuration with `vim.lsp.config()`.
+`connect` enables it with `vim.lsp.enable()`; `disconnect` disables it.
+Neovim manages buffer attachment and client reuse. No nvim-lspconfig dependency
+is required, and setup alone does not enable the connection.
+
+On Neovim 0.12, `:lsp restart nodot` restarts the LSP connection while keeping
+Godot running. `:Nodot restart` restarts the managed Godot process itself and
+restores LSP enablement, including when waiting for a script to open. Native `:lsp enable nodot` and
+`:lsp disable nodot` also work. On Neovim 0.11, use the Lua enable/disable API
+or nodot commands; the native `:lsp` commands require 0.12.
+
+Standard configuration overrides apply, including shared capabilities:
+
+```lua
+vim.lsp.config("*", {
+  capabilities = require("cmp_nvim_lsp").default_capabilities(),
+})
+```
+
+Use `vim.lsp.config("nodot", { ... })` after setup for per-server overrides.
+Keep nodot's `cmd` and `root_dir` unless intentionally replacing its TCP
+connection or single-project policy. Use `:Nodot disconnect` before switching
+projects to clear that selection. Enabling the LSP does not start Godot; the
+configured endpoint must already be available. Connecting without a matching
+GDScript buffer enables attachment for future matching buffers.
 
 ## Configuration
 
@@ -63,7 +99,7 @@ require("nodot").setup({
   lsp_port = 6005,
   dap_port = 6006,
   debug_port = 6007,
-  timeout_ms = 15000,
+  timeout_ms = 15000, -- process readiness and LSP initialization timeout
   -- capabilities = require("cmp_nvim_lsp").default_capabilities(),
   -- on_attach = function(client, bufnr) end,
 })
@@ -75,7 +111,10 @@ ports when another editor or Neovim instance occupies them.
 
 Lua API: `start(path?)`, `stop()`, `restart(path?)`, `connect(path?)`,
 `disconnect()`, `status()`, and `logs()`. Optional paths select the project;
-`status()` returns a table without a notification. Call setup first.
+`status()` returns a table without a notification, including `lsp`,
+`lsp_enabled`, and `lsp_root`. LSP states are `waiting`, `connecting`,
+`connected`, and `disconnected`; `lsp_enabled` distinguishes a disabled
+configuration from an enabled connection that has stopped. Call setup first.
 
 ## Integration test
 
@@ -85,6 +124,8 @@ From the repository root:
 nvim --headless -u NONE -l tests/integration.lua
 ```
 
-Requires Godot and free localhost ports 16005–16007. Creates and removes a
-temporary project, checks lifecycle operations and real LSP initialization,
-and verifies cancellation and occupied-port refusal.
+Requires Neovim 0.12+, Godot, and free localhost ports 16005–16007. Creates
+and removes a temporary project, checks lifecycle operations and real LSP initialization,
+and verifies native LSP restart/enable/disable, configuration merging, buffer
+attachment, waiting-state restart, stalled-handshake recovery, cancellation,
+and occupied-port refusal.
