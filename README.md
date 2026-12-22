@@ -2,9 +2,6 @@
 
 A vibe coded neovim plugin because I hate guis and don't have time.
 
-(Seriously, I'm working full time, developing games, and making art, I have to
-choose my battles)
-
 --- Okay, here's the AI stuff ---
 
 Manage a headless editor and connect Neovim to its GDScript language server.
