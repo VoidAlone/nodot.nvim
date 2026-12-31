@@ -1,10 +1,32 @@
 local M = {}
 local runtime, lsp = require('nodot.runtime'), require('nodot.lsp')
 local configured = false
+local disconnect_generation = 0
 local defaults = { godot = 'godot', lsp_port = 6005, dap_port = 6006, debug_port = 6007, timeout_ms = 15000 }
 local function notify(message, level) vim.notify(message, level or vim.log.levels.INFO, { title = 'nodot.nvim' }) end
 function M.start(path)
 	runtime.start(path, function(err) notify(err or 'Godot is ready', err and vim.log.levels.ERROR) end)
+end
+
+function M.up(path)
+	local root = runtime.project(path)
+	local selected = lsp.root()
+	if selected and selected ~= root then error('Disconnect the current LSP before switching projects') end
+	local token = disconnect_generation
+	runtime.start(root, function(err, ready_root)
+		if err then
+			notify(err, vim.log.levels.ERROR)
+			return
+		end
+		-- An explicit disconnect during startup leaves the editor running on its own.
+		if token ~= disconnect_generation then return end
+		-- The command's pcall has already returned on the asynchronous startup path.
+		local ok, failure = pcall(function()
+			if lsp.root() == ready_root and lsp.enabled() and lsp.status() ~= 'disconnected' then return end
+			lsp.connect(ready_root)
+		end)
+		if not ok then notify(failure, vim.log.levels.ERROR) end
+	end)
 end
 
 function M.stop()
@@ -34,7 +56,10 @@ function M.connect(path)
 	return lsp.connect(root)
 end
 
-function M.disconnect() lsp.disconnect() end
+function M.disconnect()
+	disconnect_generation = disconnect_generation + 1
+	lsp.disconnect()
+end
 
 function M.status()
 	local state = runtime.status()
@@ -59,7 +84,7 @@ function M.setup(options)
 		seen[port] = true
 	end
 	runtime.setup(opts); lsp.setup(opts); configured = true
-	local commands = { 'start', 'stop', 'restart', 'connect', 'disconnect', 'status', 'logs' }
+	local commands = { 'up', 'start', 'stop', 'restart', 'connect', 'disconnect', 'status', 'logs' }
 	vim.api.nvim_create_user_command('Nodot', function(args)
 		local action = args.args
 		if not vim.tbl_contains(commands, action) then

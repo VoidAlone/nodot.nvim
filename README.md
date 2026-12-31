@@ -30,11 +30,14 @@ connection commands to avoid duplicate clients. Setup does not launch Godot.
 
 ## Commands
 
-Open a file inside a Godot project, run `:Nodot start`, wait for the ready
-notification, then run `:Nodot connect`.
+Open a file inside a Godot project and run `:Nodot up` to start the managed
+editor and enable its LSP once the editor is ready. To do those steps
+separately, run `:Nodot start`, wait for the ready notification, then run
+`:Nodot connect`.
 
 | Command | Behavior |
 | --- | --- |
+| `:Nodot up` | Start or reuse managed Godot, then connect its LSP for the selected project. |
 | `:Nodot start` | Start headless Godot; reuse the plugin's running process. |
 | `:Nodot stop` | Disconnect nodot's LSP and stop only its own Godot process. |
 | `:Nodot restart` | Stop/start the managed process; preserve LSP enablement. |
@@ -47,18 +50,25 @@ Project discovery walks upward from the current file to `project.godot`.
 An unnamed buffer uses the working directory. There is no `.git` fallback.
 Stop the active project before switching projects. Godot stays alive until
 stop or Neovim exit. Startup is asynchronous and can be cancelled by stop.
+`up` captures the project when invoked, so changing buffers during startup
+does not change the LSP target. If a startup is already in progress, `up`
+asks you to wait and retry rather than queueing another request. Disconnecting
+during `up` cancels the pending LSP enablement without stopping the editor.
 
 `connect` can use an externally started Godot editor. Ensure that editor has
 opened the same project and uses the configured port: TCP availability alone
 cannot verify identity. External processes are never terminated by nodot.
-Start refuses occupied service ports rather than adopting an unknown process;
+`start` and `up` refuse occupied service ports rather than adopting an unknown process;
 restart cannot restart external Godot instances.
 
 Readiness means the LSP TCP port accepts connections. LSP status reports
 `waiting` when enabled without a matching GDScript buffer, `connecting` while initialization is pending and `connected` only after
-initialization. A stalled LSP handshake is closed after `timeout_ms`, so a
-subsequent `:Nodot connect` starts a fresh attempt. Only GDScript buffers in
-the selected project are attached. Godot may write its normal `.godot` cache when started.
+initialization. Repeating `up` leaves a same-project LSP alone while it is
+waiting, connecting, or connected, but retries if it is disconnected or
+disabled. A stalled LSP handshake is closed after `timeout_ms`; retry with
+`:Nodot up` for a managed editor or `:Nodot connect` for any editor. Only
+GDScript buffers in the selected project are attached. Godot may write its
+normal `.godot` cache when started.
 
 ## Native LSP integration
 
@@ -106,7 +116,7 @@ All ports must be distinct. DAP and runtime-debugger ports are reserved for
 the headless editor; this version does not configure nvim-dap. Use different
 ports when another editor or Neovim instance occupies them.
 
-Lua API: `start(path?)`, `stop()`, `restart(path?)`, `connect(path?)`,
+Lua API: `up(path?)`, `start(path?)`, `stop()`, `restart(path?)`, `connect(path?)`,
 `disconnect()`, `status()`, and `logs()`. Optional paths select the project;
 `status()` returns a table without a notification, including `lsp`,
 `lsp_enabled`, and `lsp_root`. LSP states are `waiting`, `connecting`,

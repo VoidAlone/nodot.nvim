@@ -67,15 +67,15 @@ function M.start(path, callback)
 	local ports = { opts.lsp_port, opts.dap_port, opts.debug_port }
 	local function fail(message)
 		if generation ~= token then return end
-		M.stop()
+		local ok, err = pcall(M.stop)
+		if not ok then message = message .. '\n' .. tostring(err) end
 		log(message)
 		callback(message)
 	end
 	local function launch()
 		phase = 'starting'
 		log('Starting Godot in ' .. target)
-		local id
-		id = vim.fn.jobstart({ opts.godot, '--headless', '--editor', '--path', target,
+		local ok, id = pcall(vim.fn.jobstart, { opts.godot, '--headless', '--editor', '--path', target,
 			'--lsp-port', tostring(opts.lsp_port), '--dap-port', tostring(opts.dap_port),
 			'--debug-server', 'tcp://127.0.0.1:' .. opts.debug_port }, {
 			cwd = target,
@@ -90,6 +90,9 @@ function M.start(path, callback)
 				if starting then callback('Godot exited before readiness; see :Nodot logs') end
 			end,
 		})
+		if not ok then
+			fail('Could not start Godot: ' .. tostring(id)); return
+		end
 		if id <= 0 then
 			fail('Could not start Godot'); return
 		end
